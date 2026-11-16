@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>סימולציית כדור קופץ</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&display=swap">
+<style>
+/* Layout concept: a 16:9 app, right-to-left. The ball stage sits on the right; the energy pie and legend on the left. Energy colors match the unit video: blue = height, teal = motion, amber = heat. */
+:root{
+  --bg:#f5f3fb; --surface:#ffffff; --fg:#1f1d3d; --muted:#5f5c7e; --line:#dedaf0;
+  --accent:#4a3bb3; --accent-fg:#ffffff;
+  --height:#2f6fd0; --motion:#0f9488; --heat:#d9791a; --ball:#f2892a;
+  --stage:#eef2fb; --floor:#cfc8e8; --track:#ebe8f6;
+  --font:'Heebo',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15132b; --surface:#1f1c3c; --fg:#ece9ff; --muted:#a9a5cf; --line:#34305c;
+    --accent:#a79bff; --accent-fg:#16132e;
+    --height:#6ea2ff; --motion:#35c8b8; --heat:#f0a050; --ball:#f59a40;
+    --stage:#1a2142; --floor:#3a3566; --track:#2a2650;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15132b; --surface:#1f1c3c; --fg:#ece9ff; --muted:#a9a5cf; --line:#34305c;
+  --accent:#a79bff; --accent-fg:#16132e;
+  --height:#6ea2ff; --motion:#35c8b8; --heat:#f0a050; --ball:#f59a40;
+  --stage:#1a2142; --floor:#3a3566; --track:#2a2650;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:var(--bg); color:var(--fg); font-family:var(--font); font-size:15px; line-height:1.45;
+  direction:rtl; text-align:right;
+  padding-left:max(14px, env(safe-area-inset-left, 0px));
+  padding-right:max(14px, env(safe-area-inset-right, 0px));
+  padding-block:10px;
+}
+.app{height:100%;min-height:480px;max-width:1360px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+h1{font-size:1.25rem;line-height:1.2;margin:0;text-wrap:balance}
+.lead{margin:0;color:var(--muted);font-size:.95rem}
+.grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;min-height:0;min-width:0}
+.stagewrap{position:relative;flex:1;min-height:120px}
+canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:10px;background:var(--stage);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+canvas.grabbing{cursor:grabbing}
+.status{margin:8px 2px 0;font-weight:500;min-height:2.9em}
+.controls{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:8px}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:8px 14px;cursor:pointer;background:var(--accent);color:var(--accent-fg)}
+button.ghost{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--height);outline-offset:2px}
+.seg{display:inline-flex;border:1.5px solid var(--accent);border-radius:10px;overflow:hidden}
+.seg button{background:transparent;color:var(--accent);border-radius:0;padding:7px 11px;font-weight:500}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);font-weight:700}
+h2{font-size:1.05rem;margin:0 0 8px}
+.pieWrap{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#pie{width:min(100%,46vh,300px);height:auto;flex:0 1 auto;min-height:0}
+#pie .ring0{stroke:var(--track)}
+#sH{stroke:var(--height)} #sK{stroke:var(--motion)} #sQ{stroke:var(--heat)}
+#pie circle{transition:stroke-dasharray .08s linear,stroke-dashoffset .08s linear}
+.ctrLbl{fill:var(--muted);font-size:12px;font-family:var(--font);font-weight:500}
+.legend{width:100%;max-width:320px;display:grid;gap:8px}
+.leg{display:grid;grid-template-columns:18px 1fr auto;gap:10px;align-items:center}
+.leg i{width:16px;height:16px;border-radius:5px;display:block}
+.l-height i{background:var(--height)} .l-motion i{background:var(--motion)} .l-heat i{background:var(--heat)}
+.leg .name{font-weight:700}
+.l-height .name{color:var(--height)} .l-motion .name{color:var(--motion)} .l-heat .name{color:var(--heat)}
+.leg .val{font-variant-numeric:tabular-nums;color:var(--muted);direction:ltr;text-align:left;min-width:3.2em}
+.note{margin:0;color:var(--muted);font-size:.9rem;text-align:center}
+@media (max-width:720px){
+  html,body{height:auto}
+  .app{height:auto}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  .stagewrap{flex:none;height:min(56vw,360px);min-height:220px}
+  #pie{width:min(70%,240px)}
+}
+@media (prefers-reduced-motion: reduce){#pie circle{transition:none}}
+</style>
+</head>
+<body>
+
+
+<div class="app">
+  <div>
+    <h1>לאן הולכת האנרגייה של הכדור?</h1>
+    <p class="lead">גררו את הכדור לגובה ושחררו. התבוננו איך העוגה מתחלקת בין אנרגיית גובה, אנרגיית תנועה ואנרגיית חום.</p>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="stagewrap">
+        <canvas id="stage" aria-label="כדור שאפשר לגרור ולשחרר"></canvas>
+      </div>
+      <p class="status" id="status" aria-live="polite"></p>
+      <div class="controls">
+        <button id="release">שחרור</button>
+        <button id="pause" class="ghost">השהיה</button>
+        <button id="reset" class="ghost">התחלה מחדש</button>
+        <div class="seg" role="group" aria-label="מהירות">
+          <button type="button" data-s="1" aria-pressed="false">רגיל</button>
+          <button type="button" data-s="0.5" aria-pressed="true">איטי</button>
+          <button type="button" data-s="0.2" aria-pressed="false">איטי מאוד</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>חלוקת האנרגייה של הכדור</h2>
+      <div class="pieWrap">
+        <svg id="pie" viewBox="0 0 200 200" role="img" aria-label="גרף עוגה של אנרגיית גובה, תנועה וחום">
+          <circle class="ring0" cx="100" cy="100" r="70" fill="none" stroke-width="38"></circle>
+          <g transform="rotate(-90 100 100)">
+            <circle id="sH" cx="100" cy="100" r="70" fill="none" stroke-width="38" stroke-dasharray="0 440"></circle>
+            <circle id="sK" cx="100" cy="100" r="70" fill="none" stroke-width="38" stroke-dasharray="0 440"></circle>
+            <circle id="sQ" cx="100" cy="100" r="70" fill="none" stroke-width="38" stroke-dasharray="0 440"></circle>
+          </g>
+          <text x="100" y="97" text-anchor="middle" class="ctrLbl">כל האנרגייה</text>
+          <text x="100" y="113" text-anchor="middle" class="ctrLbl">של הכדור</text>
+        </svg>
+        <div class="legend">
+          <div class="leg l-height"><i></i><span class="name">אנרגיית גובה</span><span class="val" id="vH">0%</span></div>
+          <div class="leg l-motion"><i></i><span class="name">אנרגיית תנועה</span><span class="val" id="vK">0%</span></div>
+          <div class="leg l-heat"><i></i><span class="name">אנרגיית חום</span><span class="val" id="vQ">0%</span></div>
+        </div>
+        <p class="note">העוגה תמיד שלמה. לפי חוק שימור האנרגייה: האנרגייה לא נעלמת, רק מומרת לסוגי אנרגייה שונים.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var g = 9.8, m = 0.5, R = 0.2, HMAX = 3.0, REST_V = 0.4;
+  var cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+  var elStatus = document.getElementById('status');
+  var speed = 0.5, paused = false, pauseBtn = document.getElementById('pause');
+  function setPaused(p){ paused = p; pauseBtn.textContent = p ? 'המשך' : 'השהיה'; }
+
+  // state: y = height of the ball's center above the floor (m)
+  var S = { mode:'hold', y:1.8 + R, v:0, E0:0, Etot:0, H:0, hits:0, ring:0, trail:[] };
+  function cssVar(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+  var W=0, Hh=0, floorPx=0, pxPerM=1, dpr=1;
+  function resize(){
+    dpr = window.devicePixelRatio || 1;
+    var r = cv.getBoundingClientRect();
+    W = r.width; Hh = r.height;
+    cv.width = Math.round(W*dpr); cv.height = Math.round(Hh*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    floorPx = Hh - 30;
+    pxPerM = (floorPx - 18) / (HMAX + R*2);
+  }
+  window.addEventListener('resize', resize);
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(cv);
+
+  function holdEnergy(){ var h = S.y - R; S.E0 = m*g*Math.max(0,h); S.Etot = S.E0; S.H = 0; S.hits = 0; }
+  holdEnergy();
+
+  function energies(){
+    var h = Math.max(0, S.y - R);
+    var PE = m*g*h, KE = 0, Q = S.H;
+    if (S.mode === 'hold' || S.mode === 'drag'){ KE = 0; Q = 0; }
+    else if (S.mode === 'rest'){ PE = 0; KE = 0; Q = S.E0; }
+    else { KE = Math.max(0, S.Etot - PE); }
+    return {PE:PE, KE:KE, Q:Q};
+  }
+
+  function statusText(){
+    if (S.mode === 'hold' || S.mode === 'drag'){
+      return S.E0 < 0.05 ? 'הכדור על הרצפה. הרימו אותו כדי לתת לו אנרגיית גובה.'
+        : 'הכדור מוחזק בגובה: כל האנרגייה שלו היא אנרגיית גובה.';
+    }
+    if (S.mode === 'rest') return 'הכדור נעצר. האנרגייה לא נעלמה: כולה הפכה לאנרגיית חום.';
+    if (S.hits === 0) return 'הכדור נופל: אנרגיית הגובה הופכת בהדרגה לאנרגיית תנועה.';
+    return 'בכל פגיעה חלק מהאנרגייה הופך לאנרגיית חום, ולכן הכדור עולה פחות בכל פעם.';
+  }
+
+  var CIRC = 2*Math.PI*70;
+  function setSeg(id, startFrac, frac){
+    var el = document.getElementById(id), len = Math.max(0, frac)*CIRC;
+    el.setAttribute('stroke-dasharray', len.toFixed(2) + ' ' + (CIRC - len + 1).toFixed(2));
+    el.setAttribute('stroke-dashoffset', (-startFrac*CIRC).toFixed(2));
+  }
+  function updateUI(){
+    var e = energies(), T = S.E0;
+    var fh = 0, fk = 0, fq = 0;
+    if (T > 0.001){ fh = Math.min(1, e.PE/T); fk = Math.min(1-fh, e.KE/T); fq = Math.max(0, 1-fh-fk); }
+    setSeg('sH', 0, fh); setSeg('sK', fh, fk); setSeg('sQ', fh+fk, fq);
+    var ph = Math.round(fh*100), pk = Math.round(fk*100), pq = T > 0.001 ? Math.max(0, 100-ph-pk) : 0;
+    document.getElementById('vH').textContent = ph + '%';
+    document.getElementById('vK').textContent = pk + '%';
+    document.getElementById('vQ').textContent = pq + '%';
+    var t = statusText();
+    if (elStatus.textContent !== t) elStatus.textContent = t;
+  }
+
+  function draw(){
+    var cs = {
+      ball: cssVar('--ball'), floor: cssVar('--floor'), heat: cssVar('--heat'),
+      muted: cssVar('--muted'), motion: cssVar('--motion'), height: cssVar('--height')
+    };
+    ctx.clearRect(0,0,W,Hh);
+    // height ruler
+    ctx.font = '12px Heebo, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = cs.muted; ctx.fillStyle = cs.muted; ctx.lineWidth = 1; ctx.globalAlpha = .55;
+    for (var k=0;k<=3;k++){
+      var py = floorPx - k*pxPerM;
+      ctx.beginPath(); ctx.moveTo(W-34, py); ctx.lineTo(W-12, py); ctx.stroke();
+      ctx.fillText(k + ' מ\'', W-38, py);
+    }
+    ctx.globalAlpha = 1;
+    // floor with heat glow
+    var e = energies();
+    var heatFrac = S.E0 > 0.001 ? Math.min(1, e.Q / S.E0) : 0;
+    ctx.fillStyle = cs.floor; ctx.fillRect(0, floorPx, W, Hh - floorPx);
+    if (heatFrac > 0){
+      var gr = ctx.createRadialGradient(W/2, floorPx, 2, W/2, floorPx, 150);
+      gr.addColorStop(0, cs.heat); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.15 + 0.6*heatFrac; ctx.fillStyle = gr;
+      ctx.fillRect(W/2-150, floorPx-70, 300, 110); ctx.globalAlpha = 1;
+    }
+    if (S.ring > 0){
+      ctx.strokeStyle = cs.heat; ctx.lineWidth = 3; ctx.globalAlpha = S.ring;
+      var rr = 20 + (1 - S.ring)*70;
+      ctx.beginPath(); ctx.ellipse(W/2, floorPx+2, rr, rr*0.22, 0, 0, Math.PI*2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    // trail (color follows the dominant energy)
+    var trailColor = (S.mode==='fall' && e.KE > e.PE) ? cs.motion : cs.height;
+    for (var i=0;i<S.trail.length;i++){
+      var tp = S.trail[i], a = (i+1)/S.trail.length;
+      ctx.globalAlpha = 0.28*a; ctx.fillStyle = trailColor;
+      ctx.beginPath(); ctx.arc(W/2, floorPx - tp*pxPerM, R*pxPerM*(0.5+0.5*a), 0, Math.PI*2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // shadow
+    var hgt = Math.max(0, S.y - R);
+    var sh = Math.max(0.25, 1 - hgt/HMAX);
+    ctx.fillStyle = 'rgba(0,0,0,.18)';
+    ctx.beginPath(); ctx.ellipse(W/2, floorPx+1, R*pxPerM*(0.6+0.7*sh), 4*sh+1, 0, 0, Math.PI*2); ctx.fill();
+    // ball (slight squash right at contact)
+    var cx = W/2, cy = floorPx - S.y*pxPerM, rad = R*pxPerM;
+    var sq = (S.mode==='fall' && S.ring > 0.82) ? 0.9 : 1;
+    ctx.save(); ctx.translate(cx, cy + rad*(1-sq)); ctx.scale(1+(1-sq), sq);
+    var bg = ctx.createRadialGradient(-rad*0.35, -rad*0.4, rad*0.15, 0, 0, rad);
+    bg.addColorStop(0, '#ffd2a1'); bg.addColorStop(0.35, cs.ball); bg.addColorStop(1, '#b8590f');
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(0,0,rad,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+    if (S.mode==='hold'){
+      ctx.fillStyle = cs.muted; ctx.font = '13px Heebo, sans-serif'; ctx.textAlign='center'; ctx.textBaseline='bottom';
+      ctx.fillText('גררו אותי ושחררו', cx, cy - rad - 8);
+    }
+  }
+
+  var last = null;
+  function frame(ts){
+    if (last === null) last = ts;
+    var dt = Math.min(0.033, (ts - last)/1000); last = ts;
+    var scale = paused ? 0 : speed;
+    var sub = 4, d = dt*scale/sub;
+    if (S.mode === 'fall'){
+      for (var s=0; s<sub; s++){
+        var a = -g;
+        S.y += S.v*d + 0.5*a*d*d; S.v += a*d;
+        if (S.y <= R && S.v < 0){
+          var e = 0.8;
+          var vimp = Math.sqrt(2*S.Etot/m);
+          var vn = vimp*e;
+          S.y = R; S.hits++; S.ring = 1;
+          if (vn < REST_V){
+            S.H = S.E0; S.Etot = 0; S.v = 0; S.mode = 'rest'; break;
+          }
+          S.H += S.Etot*(1 - e*e); S.Etot = S.Etot*e*e; S.v = vn;
+        }
+      }
+    }
+    if (S.ring > 0) S.ring = Math.max(0, S.ring - dt*scale*1.4);
+    if (S.mode === 'fall'){ if (!paused){ S.trail.push(S.y); if (S.trail.length > 14) S.trail.shift(); } }
+    else if (S.trail.length) S.trail.shift();
+    if (S.mode === 'hold' || S.mode === 'drag') holdEnergy();
+    updateUI(); draw();
+    requestAnimationFrame(frame);
+  }
+
+  function syncSlider(){}
+  function ptrY(ev){ var r = cv.getBoundingClientRect(); return ev.clientY - r.top; }
+  function setFromPx(py){
+    var y = (floorPx - py)/pxPerM;
+    S.y = Math.min(HMAX + R, Math.max(R, y)); S.v = 0; syncSlider();
+  }
+  function release(){
+    if (S.mode !== 'hold' && S.mode !== 'drag') return;
+    var h = S.y - R;
+    if (h < 0.05){ S.mode = 'hold'; return; }
+    S.E0 = m*g*h; S.Etot = S.E0; S.H = 0; S.hits = 0; S.v = 0; S.trail = []; S.mode = 'fall'; setPaused(false);
+  }
+
+  cv.addEventListener('pointerdown', function(ev){
+    var r = cv.getBoundingClientRect();
+    var px = ev.clientX - r.left, py = ev.clientY - r.top;
+    var cx = W/2, cy = floorPx - S.y*pxPerM, rad = R*pxPerM + 18;
+    if ((px-cx)*(px-cx) + (py-cy)*(py-cy) <= rad*rad){
+      cv.setPointerCapture(ev.pointerId); cv.classList.add('grabbing');
+      S.mode = 'drag'; S.v = 0; S.trail = []; setPaused(false); setFromPx(py); ev.preventDefault();
+    }
+  });
+  cv.addEventListener('pointermove', function(ev){ if (S.mode === 'drag') setFromPx(ptrY(ev)); });
+  function up(){ if (S.mode === 'drag'){ cv.classList.remove('grabbing'); release(); } }
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+
+  document.getElementById('release').addEventListener('click', release);
+  document.getElementById('reset').addEventListener('click', function(){
+    S.mode = 'hold'; S.y = 1.8 + R; S.v = 0; S.ring = 0; S.trail = []; setPaused(false); holdEnergy(); syncSlider();
+  });
+  pauseBtn.addEventListener('click', function(){ if (S.mode === 'fall') setPaused(!paused); });
+  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function(b){
+    b.addEventListener('click', function(){
+      speed = parseFloat(b.getAttribute('data-s'));
+      Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function(o){ o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+    });
+  });
+
+  resize(); syncSlider(); requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
